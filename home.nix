@@ -15,6 +15,10 @@ let
 
     hms = "home-manager switch";
     neovide = "neovide.exe --wsl";
+    codexl = ''codex -c model_reasoning_effort="low" -c plan_mode_reasoning_effort="low"'';
+    codexm = ''codex -c model_reasoning_effort="medium" -c plan_mode_reasoning_effort="medium"'';
+    codexh = ''codex -c model_reasoning_effort="high" -c plan_mode_reasoning_effort="high"'';
+    codexx = ''codex -c model_reasoning_effort="xhigh" -c plan_mode_reasoning_effort="xhigh"'';
   };
   aichat_alt = { name, model, client_prefix, token_path, }:
     (pkgs.writeShellScriptBin name ''
@@ -113,8 +117,8 @@ in {
     (claude_alt {
       name = "minimaxi";
       url = "https://api.minimaxi.com/anthropic";
-      reasoner = "MiniMax-M2.5";
-      chat = "MiniMax-M2.5";
+      reasoner = "MiniMax-M2.7";
+      chat = "MiniMax-M2.7";
       token_path = config.age.secrets.minimaxi.path;
     })
 
@@ -390,6 +394,9 @@ in {
     source = ./nvim;
     recursive = true;
   };
+
+  # Command usage stats from bash history
+  home.file."${localBinPath}/cmd-stats".source = ./programs/cmd-stats/cmd-stats;
 
   nixpkgs.config.allowUnfree = true;
 
