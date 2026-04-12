@@ -1,4 +1,4 @@
-{ config, pkgs, agenix, bft, osUsername, ... }:
+{ config, pkgs, agenix, osUsername, ... }:
 let
   aliases = {
     ls = "ls --color=auto";
@@ -92,8 +92,6 @@ in {
     pkgs.zoxide
 
     agenix.packages.${pkgs.system}.default
-    bft.packages.${pkgs.system}.default
-
     # # It is sometimes useful to fine-tune packages, for example, by applying
     # # overrides. You can do that directly here, just don't forget the
     # # parentheses. Maybe you want to install Nerd Fonts with a limited number of
@@ -234,26 +232,23 @@ in {
     Install = { WantedBy = [ "default.target" ]; };
   };
 
-  programs.bash = {
+  programs.fish = {
     enable = true;
-    enableCompletion = true;
     shellAliases = aliases;
-    sessionVariables = { };
-    initExtra = ''
-      if [ -e ${config.home.profileDirectory}/etc/profile.d/nix.sh ]; then
-        . ${config.home.profileDirectory}/etc/profile.d/nix.sh;
-      fi # added by Nix installer
-      [ ! -f "$HOME/.x-cmd.root/X" ] || . "$HOME/.x-cmd.root/X" # boot up x-cmd.
-      source <(bft --init-script) 
-      # nvm is not installed via nix
-      export NVM_DIR="$HOME/.nvm"
-      [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
-      [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
+    shellInit = ''
+      if test -e ${config.home.profileDirectory}/etc/profile.d/nix.fish
+        source ${config.home.profileDirectory}/etc/profile.d/nix.fish
+      else if test -e "$HOME/.nix-profile/etc/profile.d/nix.fish"
+        source "$HOME/.nix-profile/etc/profile.d/nix.fish"
+      end
     '';
-    profileExtra = ''
-       if [ -e $HOME/.nix-profile/etc/profile.d/nix.sh ]; then
-        . $HOME/.nix-profile/etc/profile.d/nix.sh
-      fi
+    interactiveShellInit = ''
+      if test -e "$HOME/.x-cmd.root/local/data/fish/rc.fish"
+        source "$HOME/.x-cmd.root/local/data/fish/rc.fish"
+      end
+
+      # nvm is still installed outside nix; keep the conventional location exported.
+      set -gx NVM_DIR "$HOME/.nvm"
     '';
   };
 
@@ -395,7 +390,7 @@ in {
     recursive = true;
   };
 
-  # Command usage stats from bash history
+  # Command usage stats from shell history
   home.file."${localBinPath}/cmd-stats".source = ./programs/cmd-stats/cmd-stats;
 
   nixpkgs.config.allowUnfree = true;

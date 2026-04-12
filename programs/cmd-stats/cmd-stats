@@ -1,0 +1,307 @@
+#!/usr/bin/env bash
+# cmd-stats: Parse shell history to show command usage frequency
+# Usage: cmd-stats [limit] [filter]
+
+default_history_file() {
+  if [[ -f "$HOME/.local/share/fish/fish_history" ]]; then
+    echo "$HOME/.local/share/fish/fish_history"
+  else
+    echo "$HOME/.bash_history"
+  fi
+}
+
+HISTFILE="${HISTFILE:-$(default_history_file)}"
+# Get script directory - handle both file and directory symlink cases
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# If SCRIPT_DIR is a directory (not a file), we're in the directory case
+if [[ -d "${SCRIPT_DIR}/cmd-stats" ]]; then
+  SCRIPT_DIR="${SCRIPT_DIR}/cmd-stats"
+fi
+PACKAGES_FILE="${SCRIPT_DIR}/packages.txt"
+limit="${1:-20}"
+filter="${2:-}"
+
+# Commands to exclude (basic shell builtins and common utilities)
+IGNORE_LIST="ls ll la l ll l l cd pwd exit echo printf read builtin type declare local export shift unset return break continue eval exec test [ [[ ]] } then else elif fi do done while until for in select case esac function time trap set shopt source . alias unalias fg bg jobs kill wait sleep echo cat head tail grep sed awk find xargs sort uniq wc tr tee which whereis whatis whoami id clear tput reset stty tty du df free top htop ps pstree killall pkill kill systemctl journalctl timedatectl hostnamectl localectl loginctl useradd userdel usermod groupadd groupdel passwd su sudo chown chmod chgrp umask touch mkdir rm rmdir cp mv ln tar gzip gunzip zip unzip bzip2 xz curl wget rsync scp ssh sftp ping traceroute netstat ss ip iptables ufw dig nslookup host who w last history histcat fc .. ..."
+
+# Check if command should be ignored
+is_ignored() {
+  local cmd="$1"
+  # shellcheck disable=SC2086
+  [[ " $IGNORE_LIST " =~ " $cmd " ]]
+}
+
+read_history() {
+  if [[ ! -f "$HISTFILE" ]]; then
+    echo "History file not found: $HISTFILE" >&2
+    exit 1
+  fi
+
+  if [[ "$(basename "$HISTFILE")" == "fish_history" ]]; then
+    sed -n 's/^- cmd: //p' "$HISTFILE"
+  else
+    histcat 2>/dev/null || cat "$HISTFILE"
+  fi
+}
+
+# Read history, extract commands, sort and count
+stats() {
+  local cmds
+  cmds=$(read_history)
+
+  # Extract first word (command) from each line
+  # Filter out empty lines and comments
+  echo "$cmds" | \
+    grep -v '^[[:space:]]*$' | \
+    grep -v '^[[:space:]]*#' | \
+    sed 's/[[:space:]].*//' | \
+    grep -v '^$' | \
+    while read -r cmd; do
+      if ! is_ignored "$cmd"; then
+        echo "$cmd"
+      fi
+    done | \
+    sort | \
+    uniq -c | \
+    sort -rn | \
+    awk -v limit="$limit" -v filter="$filter" '
+      BEGIN { count = 0 }
+      {
+        if (filter == "" || index($2, filter) > 0) {
+          count++
+          if (count <= limit) {
+            printf "%5d  %s\n", $1, $2
+          }
+        }
+      }
+    '
+}
+
+# Show detailed stats for a specific command
+detail() {
+  local cmd="${1:-}"
+  if [[ -z "$cmd" ]]; then
+    echo "Usage: cmd-stats detail <command>"
+    exit 1
+  fi
+
+  local cmds
+  cmds=$(read_history)
+
+  echo "Usage history for: $cmd"
+  echo "---"
+  echo "$cmds" | \
+    grep -v '^[[:space:]]*$' | \
+    grep -v '^[[:space:]]*#' | \
+    grep "^$cmd " | \
+    sed 's/^[[:space:]]*[0-9]*[[:space:]]*//' | \
+    sort | \
+    uniq -c | \
+    sort -rn | \
+    head -20
+}
+
+# Show most used commands with visual bar
+top() {
+  local limit="${1:-10}"
+
+  local cmds
+  cmds=$(read_history)
+
+  # Filter and count
+  local filtered_cmds
+  filtered_cmds=$(echo "$cmds" | \
+    grep -v '^[[:space:]]*$' | \
+    grep -v '^[[:space:]]*#' | \
+    sed 's/[[:space:]].*//' | \
+    grep -v '^$' | \
+    while read -r cmd; do
+      if ! is_ignored "$cmd"; then
+        echo "$cmd"
+      fi
+    done)
+
+  local total
+  total=$(echo "$filtered_cmds" | wc -l)
+
+  echo "$filtered_cmds" | \
+    sort | \
+    uniq -c | \
+    sort -rn | \
+    head -"$limit" | \
+    awk -v total="$total" '{
+      cmd=$2; count=$1
+      bar = ""
+      for(i=0; i<int(count/5); i++) bar = bar "█"
+      printf "%5d  %-20s %s\n", count, cmd, bar
+    }'
+}
+
+# Analyze with AI
+ai_analyze() {
+  # Get history counts
+  local cmds
+  cmds=$(read_history)
+
+  local history_stats
+  history_stats=$(echo "$cmds" | \
+    grep -v '^[[:space:]]*$' | \
+    grep -v '^[[:space:]]*#' | \
+    sed 's/[[:space:]].*//' | \
+    grep -v '^$' | \
+    while read -r cmd; do
+      if ! is_ignored "$cmd"; then
+        echo "$cmd"
+      fi
+    done | \
+    sort | \
+    uniq -c | \
+    sort -rn | \
+    head -50 | \
+    awk '{printf "  %5d  %s\n", $1, $2}')
+
+  # Get home.nix content
+  local home_nix
+  home_nix=$(cat "$HOME/.config/home-manager/home.nix")
+
+  # Build prompt
+  local prompt="You are a dotfile expert. Analyze the user's command usage from shell history and compare with their home-manager config (home.nix).
+
+## Command usage frequency (top 50 from history):
+$history_stats
+
+## Question:
+Based on the history, which installed commands are rarely or never used? Suggest which packages could be removed from home.nix to reduce maintenance overhead. Be concise and practical.
+
+## home.nix packages section:
+$(echo "$home_nix" | grep -A 100 'home.packages = \[' | head -60)
+
+Provide your analysis in this format:
+### Rarely used commands (consider removing)
+- command name: reason
+
+### Frequently used commands (keep)
+- command name: reason"
+
+  # Call ai
+  ai --prompt "$prompt" 2>&1 || aichat --prompt "$prompt" 2>&1
+}
+
+# Compare installed packages with history, sort by frequency ascending
+compare() {
+  if [[ ! -f "$PACKAGES_FILE" ]]; then
+    echo "Packages file not found: $PACKAGES_FILE"
+    exit 1
+  fi
+
+  # Load package list
+  local packages
+  packages=$(grep -v '^[[:space:]]*#' "$PACKAGES_FILE" | grep -v '^[[:space:]]*$')
+
+  # Get history counts
+  local cmds
+  cmds=$(read_history)
+
+  local history_counts
+  history_counts=$(echo "$cmds" | \
+    grep -v '^[[:space:]]*$' | \
+    grep -v '^[[:space:]]*#' | \
+    sed 's/[[:space:]].*//' | \
+    grep -v '^$' | \
+    while read -r cmd; do
+      if ! is_ignored "$cmd"; then
+        echo "$cmd"
+      fi
+    done | \
+    sort | \
+    uniq -c | \
+    sort -rn)
+
+  # Build associative array for fast lookup
+  declare -A cmd_count
+  while read -r line; do
+    local count cmd
+    count=$(echo "$line" | awk '{print $1}')
+    cmd=$(echo "$line" | awk '{print $2}')
+    cmd_count["$cmd"]=$count
+  done <<< "$history_counts"
+
+  # Compare and output
+  echo "Installed packages usage (ascending by frequency):"
+  echo "----------------------------------------------------"
+  printf "%6s  %s\n" "count" "command"
+  echo "----------------------------------------------------"
+
+  local results=""
+  while read -r pkg; do
+    [[ -z "$pkg" ]] && continue
+    local count="${cmd_count[$pkg]:-0}"
+    results="$results$count $pkg\n"
+  done <<< "$packages"
+
+  echo -e "$results" | sort -n
+}
+
+# Interactive mode with fzf
+interactive() {
+  local cmds
+  cmds=$(read_history)
+
+  local filtered_cmds
+  filtered_cmds=$(echo "$cmds" | \
+    grep -v '^[[:space:]]*$' | \
+    grep -v '^[[:space:]]*#' | \
+    sed 's/[[:space:]].*//' | \
+    grep -v '^$' | \
+    while read -r cmd; do
+      if ! is_ignored "$cmd"; then
+        echo "$cmd"
+      fi
+    done)
+
+  local selection
+  selection=$(echo "$filtered_cmds" | \
+    sort | \
+    uniq -c | \
+    sort -rn | \
+    fzf --preview="echo '{1} {2}'" --bind="enter:execute(echo '{2}')")
+
+  if [[ -n "$selection" ]]; then
+    echo "$selection" | awk '{print $2}'
+  fi
+}
+
+case "${1:-}" in
+  -h|--help|help)
+    echo "Usage: cmd-stats [command] [args]"
+    echo ""
+    echo "Commands:"
+    echo "  (no args)        Show top 20 most used commands"
+    echo "  <limit>          Show top N most used commands"
+    echo "  <limit> <filter> Show top N commands matching filter"
+    echo "  detail <cmd>     Show usage history for specific command"
+    echo "  top <limit>      Show top N with visual bar"
+    echo "  compare, c       Compare installed packages with history (ascending)"
+    echo "  i, interactive   Interactive mode with fzf"
+    ;;
+  detail)
+    shift
+    detail "$@"
+    ;;
+  compare|c)
+    compare
+    ;;
+  ai|a)
+    ai_analyze
+    ;;
+  top)
+    shift
+    top "$@"
+    ;;
+  i|interactive)
+    interactive
+    ;;
+  *)
+    stats "$@"
+    ;;
+esac

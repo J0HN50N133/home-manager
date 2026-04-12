@@ -16,16 +16,15 @@ let
 
   # 目录搜索脚本的通用部分
   dir-search-command = ''
-    (find -L . -mindepth 1 -type d -print 2>/dev/null || \
-     find -L . -mindepth 1 -type d) | \
-    "${fzfBin}" --no-sort --reverse --tac \
+    find -L . -mindepth 1 -type d 2>/dev/null | \
+      "${fzfBin}" --no-sort --reverse --tac \
         --header="Select directory to PUSHD (Alt+Shift+C)"
   '';
 in
 {
   # 1. 定义模块的启用选项
   options.nixp.fzf-pushd = {
-    enable = mkEnableOption "fzf pushd (Alt+Shift+C) functionality injected into enabled shell (Bash/Zsh).";
+    enable = mkEnableOption "fzf pushd (Alt+Shift+C) functionality injected into enabled shell (Bash/Zsh/Fish).";
   };
 
   # 2. 配置逻辑：如果本模块启用，则执行以下条件判断
@@ -75,6 +74,26 @@ in
         # Bash 绑定 (使用 bind -x)
         # "\eC" 对应 Alt+Shift+C
         bind -x '"\eC": fzf_pushd_dir'
+      '';
+    };
+
+    # --- Fish 配置 (如果 Fish 启用) ---
+    programs.fish = mkIf config.programs.fish.enable {
+      interactiveShellInit = ''
+        function fzf_pushd_dir
+          set -l selected_dir (
+            find -L . -mindepth 1 -type d 2>/dev/null |
+              "${fzfBin}" --no-sort --reverse --tac \
+                --header="Select directory to PUSHD (Alt+Shift+C)"
+          )
+
+          if test -n "$selected_dir"
+            pushd "$selected_dir" > /dev/null
+            commandline -f repaint
+          end
+        end
+
+        bind \eC fzf_pushd_dir
       '';
     };
   };
