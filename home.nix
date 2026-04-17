@@ -43,6 +43,9 @@ let
 
       exec claude "$@"
     '');
+  zellijFishCompletion = pkgs.runCommandLocal "zellij-fish-completion" { } ''
+    ${pkgs.zellij}/bin/zellij setup --generate-completion fish > "$out"
+  '';
 
   localBinPath = "${config.home.homeDirectory}/.local/bin";
   cargoBinPath = "${config.home.homeDirectory}/.cargo/bin/";
@@ -246,6 +249,8 @@ in {
       if test -e "$HOME/.x-cmd.root/local/data/fish/rc.fish"
         source "$HOME/.x-cmd.root/local/data/fish/rc.fish"
       end
+
+      source ${zellijFishCompletion}
 
       # nvm is still installed outside nix; keep the conventional location exported.
       set -gx NVM_DIR "$HOME/.nvm"
