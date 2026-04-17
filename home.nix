@@ -395,6 +395,9 @@ in {
     recursive = true;
   };
 
+  xdg.configFile."zellij/config.kdl".source = ./zellij/config.kdl;
+  xdg.configFile."zellij/layouts/session-bar.kdl".source = ./zellij/layouts/session-bar.kdl;
+
   # Command usage stats from shell history
   home.file."${localBinPath}/cmd-stats".source = ./programs/cmd-stats/cmd-stats;
 
