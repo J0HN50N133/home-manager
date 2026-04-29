@@ -1,73 +1,39 @@
-{ config, pkgs, agenix, osUsername, ... }:
+{
+  config,
+  pkgs,
+  lib,
+  agenix,
+  osUsername,
+  ...
+}:
 let
+  inherit (lib) optionalAttrs optionals;
+  isDarwin = pkgs.stdenv.hostPlatform.isDarwin;
+  isLinux = pkgs.stdenv.hostPlatform.isLinux;
+
   aliases = {
-    ls = "ls --color=auto";
+    ls = if isDarwin then "ls -G" else "ls --color=auto";
     ll = "ls -alF";
     la = "ls -A";
     l = "ls -CF";
     ".." = "cd ..";
 
-    grep = "grep --color=auto";
-    fgrep = "fgrep --color=auto";
-    egrep = "egrep --color=auto";
-
     lg = "lazygit";
 
-    hms = "home-manager switch";
-    neovide = "neovide.exe --wsl";
+    hms = if isDarwin then "home-manager switch --flake .#${osUsername}-macos" else "home-manager switch --flake .#${osUsername}";
     codexl = ''codex -c model_reasoning_effort="low" -c plan_mode_reasoning_effort="low"'';
     codexm = ''codex -c model_reasoning_effort="medium" -c plan_mode_reasoning_effort="medium"'';
     codexh = ''codex -c model_reasoning_effort="high" -c plan_mode_reasoning_effort="high"'';
     codexx = ''codex -c model_reasoning_effort="xhigh" -c plan_mode_reasoning_effort="xhigh"'';
+  }
+  // optionalAttrs isLinux {
+    grep = "grep --color=auto";
+    fgrep = "fgrep --color=auto";
+    egrep = "egrep --color=auto";
+    neovide = "neovide.exe --wsl";
   };
-  aichat_alt = { name, model, client_prefix, token_path, }:
-    (pkgs.writeShellScriptBin name ''
-      export ${client_prefix}_API_KEY=''${${client_prefix}_API_KEY-$(cat ${token_path})}
-      exec aichat --model ${model} "$@"
-    '');
-  codex_alt = { name, token_path, }:
-    (pkgs.writeShellScriptBin name ''
-      export OPENAI_API_KEY=''${OPENAI_API_KEY-$(cat ${token_path})}
-      exec codex "$@"
-    '');
-  claude_alt = { name, url, token_path, reasoner, chat, }:
-    (pkgs.writeShellScriptBin name ''
-      # Environment variables for the Anthropic CLI tool.
-      # https://docs.anthropic.com/en/docs/claude-code/settings#environment-variables
 
-      export ANTHROPIC_AUTH_TOKEN=''${ANTHROPIC_AUTH_TOKEN-$(cat ${token_path})}
-      export ANTHROPIC_BASE_URL=${url}
-      export ANTHROPIC_MODEL=''${ANTHROPIC_MODEL-"${reasoner}"}
-      export API_TIMEOUT_MS=600000
-      export ANTHROPIC_SMALL_FAST_MODEL=''${ANTHROPIC_SMALL_FAST_MODEL-"${chat}"}
-
-      exec claude "$@"
-    '');
-  zellijFishCompletion = pkgs.runCommandLocal "zellij-fish-completion" { } ''
-    ${pkgs.zellij}/bin/zellij setup --generate-completion fish > "$out"
-  '';
-
-  localBinPath = "${config.home.homeDirectory}/.local/bin";
-  cargoBinPath = "${config.home.homeDirectory}/.cargo/bin/";
-in {
-  imports = [ ./fzf-pushd.nix ];
-  # Home Manager needs a bit of information about you and the paths it should
-  # manage.
-  home.username = osUsername;
-  home.homeDirectory = "/home/${osUsername}";
-
-  # This value determines the Home Manager release that your configuration is
-  # compatible with. This helps avoid breakage when a new Home Manager release
-  # introduces backwards incompatible changes.
-  #
-  # You should not change this value, even if you update Home Manager. If you do
-  # want to update the value, then make sure to first check the Home Manager
-  # release notes.
-  home.stateVersion = "25.05"; # Please read the comment before changing.
-
-  # The home.packages option allows you to install Nix packages into your
-  # environment.
-  home.packages = [
+  basePackages = [
     pkgs.amp-cli
     pkgs.ast-grep
     pkgs.bottom
@@ -75,18 +41,16 @@ in {
     pkgs.cppman
     pkgs.carapace
     pkgs.dircolors-solarized
-    pkgs.docker-compose # compatible with podman(ideally)
+    pkgs.docker-compose
     pkgs.fd
     pkgs.jq
     pkgs.lazydocker
     pkgs.lazygit
     pkgs.nodejs
     pkgs.pnpm
-    pkgs.podman
-    pkgs.su # for podman rootless
     pkgs.ripgrep
     pkgs.rustup
-    pkgs.tree-sitter # for nvim
+    pkgs.tree-sitter
     pkgs.typst
     pkgs.uv
     pkgs.witr
@@ -95,6 +59,14 @@ in {
     pkgs.zoxide
 
     agenix.packages.${pkgs.system}.default
+  ];
+
+  linuxOnlyPackages = [
+    pkgs.podman
+    pkgs.su
+  ];
+
+  cliWrappers = [
     # # It is sometimes useful to fine-tune packages, for example, by applying
     # # overrides. You can do that directly here, just don't forget the
     # # parentheses. Maybe you want to install Nerd Fonts with a limited number of
@@ -157,8 +129,56 @@ in {
       name = "aiberm";
       token_path = config.age.secrets.aiberm.path;
     })
-
   ];
+
+  aichat_alt = { name, model, client_prefix, token_path, }:
+    (pkgs.writeShellScriptBin name ''
+      export ${client_prefix}_API_KEY=''${${client_prefix}_API_KEY-$(cat ${token_path})}
+      exec aichat --model ${model} "$@"
+    '');
+  codex_alt = { name, token_path, }:
+    (pkgs.writeShellScriptBin name ''
+      export OPENAI_API_KEY=''${OPENAI_API_KEY-$(cat ${token_path})}
+      exec codex "$@"
+    '');
+  claude_alt = { name, url, token_path, reasoner, chat, }:
+    (pkgs.writeShellScriptBin name ''
+      # Environment variables for the Anthropic CLI tool.
+      # https://docs.anthropic.com/en/docs/claude-code/settings#environment-variables
+
+      export ANTHROPIC_AUTH_TOKEN=''${ANTHROPIC_AUTH_TOKEN-$(cat ${token_path})}
+      export ANTHROPIC_BASE_URL=${url}
+      export ANTHROPIC_MODEL=''${ANTHROPIC_MODEL-"${reasoner}"}
+      export API_TIMEOUT_MS=600000
+      export ANTHROPIC_SMALL_FAST_MODEL=''${ANTHROPIC_SMALL_FAST_MODEL-"${chat}"}
+
+      exec claude "$@"
+    '');
+  zellijFishCompletion = pkgs.runCommandLocal "zellij-fish-completion" { } ''
+    ${pkgs.zellij}/bin/zellij setup --generate-completion fish > "$out"
+  '';
+
+  localBinPath = "${config.home.homeDirectory}/.local/bin";
+  cargoBinPath = "${config.home.homeDirectory}/.cargo/bin/";
+in {
+  imports = [ ./fzf-pushd.nix ];
+  # Home Manager needs a bit of information about you and the paths it should
+  # manage.
+  home.username = osUsername;
+  home.homeDirectory = if isDarwin then "/Users/${osUsername}" else "/data/home/${osUsername}";
+
+  # This value determines the Home Manager release that your configuration is
+  # compatible with. This helps avoid breakage when a new Home Manager release
+  # introduces backwards incompatible changes.
+  #
+  # You should not change this value, even if you update Home Manager. If you do
+  # want to update the value, then make sure to first check the Home Manager
+  # release notes.
+  home.stateVersion = "25.05"; # Please read the comment before changing.
+
+  # The home.packages option allows you to install Nix packages into your
+  # environment.
+  home.packages = basePackages ++ optionals isLinux linuxOnlyPackages ++ cliWrappers;
 
   # Home Manager is pretty good at managing dotfiles. The primary way to manage
   # plain files is through 'home.file'.
@@ -197,7 +217,7 @@ in {
     PNPM_HOME = "${config.home.homeDirectory}/.local/share/pnpm";
     #DEEPSEEK_API_KEY = "$(cat ${config.age.secrets.deepseek.path})";
     #GEMINI_API_KEY = "$(cat ${config.age.secrets.deepseek.path})";
-
+  } // optionalAttrs isLinux {
     # PODMAN related
     DOCKER_HOST = "unix:///run/user/$UID/podman/podman.sock";
     DOCKER_ROOTLESS = "1";
@@ -205,7 +225,7 @@ in {
 
   home.sessionPath = [ localBinPath "$PNPM_HOME" cargoBinPath ];
 
-  systemd.user.sockets.podman = {
+  systemd.user.sockets.podman = lib.mkIf isLinux {
     Unit = {
       Description = "Podman API Socket";
       Documentation = "man:podman-system-service(1)";
@@ -217,7 +237,7 @@ in {
     Install = { WantedBy = [ "sockets.target" ]; };
   };
 
-  systemd.user.services.podman = {
+  systemd.user.services.podman = lib.mkIf isLinux {
     Unit = {
       Description = "Podman API Service";
       Requires = "podman.socket";
@@ -254,6 +274,22 @@ in {
 
       # nvm is still installed outside nix; keep the conventional location exported.
       set -gx NVM_DIR "$HOME/.nvm"
+    '';
+  };
+
+  programs.bash = {
+    enable = true;
+    initExtra = ''
+      # In environments where chsh is unavailable (eg. non-local NSS/LDAP users),
+      # jump into fish for interactive shells unless we're already inside fish.
+      # Zellij exports ZELLIJ for every pane, so using it as a guard leaves us
+      # stuck in bash when the login shell is still bash.
+      if [[ $- == *i* ]] \
+        && [[ -z "''${BASH_EXECUTION_STRING-}" ]] \
+        && [[ -z "''${FISH_VERSION-}" ]] \
+        && command -v fish >/dev/null 2>&1; then
+        exec fish
+      fi
     '';
   };
 
@@ -394,9 +430,6 @@ in {
     source = ./nvim;
     recursive = true;
   };
-
-  xdg.configFile."zellij/config.kdl".source = ./zellij/config.kdl;
-  xdg.configFile."zellij/layouts/session-bar.kdl".source = ./zellij/layouts/session-bar.kdl;
 
   # Command usage stats from shell history
   home.file."${localBinPath}/cmd-stats".source = ./programs/cmd-stats/cmd-stats;

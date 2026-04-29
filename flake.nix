@@ -31,28 +31,30 @@
       ...
     }:
     let
-      osUsername = "johnsonlee";
-      system = "x86_64-linux";
-      pkgs = nixpkgs.legacyPackages.${system};
+      osUsername = "johnsonjxli";
+      mkHome =
+        system:
+        home-manager.lib.homeManagerConfiguration {
+          pkgs = import nixpkgs {
+            inherit system;
+            config.allowUnfree = true;
+          };
+
+          modules = [
+            agenix.homeManagerModules.default
+            ./age.nix
+            ./home.nix
+          ];
+
+          extraSpecialArgs = {
+            inherit osUsername agenix;
+          };
+        };
     in
     {
-      homeConfigurations."${osUsername}" = home-manager.lib.homeManagerConfiguration {
-        inherit pkgs;
-
-        # Specify your home configuration modules here, for example,
-        # the path to your home.nix.
-        modules = [
-          agenix.homeManagerModules.default
-          ./age.nix
-          ./home.nix
-        ];
-
-        # Optionally use extraSpecialArgs
-        # to pass through arguments to home.nix
-        extraSpecialArgs = {
-          inherit osUsername;
-          inherit agenix;
-        };
+      homeConfigurations = {
+        "${osUsername}" = mkHome "x86_64-linux";
+        "${osUsername}-macos" = mkHome "aarch64-darwin";
       };
     };
 }

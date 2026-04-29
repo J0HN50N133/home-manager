@@ -44,7 +44,6 @@ This file provides shared context for AI coding assistants (Claude, Gemini, Deep
 - **99% of cases**: Avoid regex. Hand-write state machines for string matching. Only consider regex when state machine code exceeds 100 lines.
 - **JavaScript/Node.js**: Use `pnpm` instead of `npm`.
 - **Python**: Use `uv` to run Python code.
-- **Docker**: Use `podman` instead of docker (compatible via docker-compose).
 - **Variable naming**: Always use descriptive names; write simple and clean code.
 - CSS: UnoCSS > vanilla css > tailwindcss
 
